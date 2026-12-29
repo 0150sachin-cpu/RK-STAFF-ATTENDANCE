@@ -1,1 +1,18 @@
 
+
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.rkenterprise.staffattendance'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.rkenterprise.staffattendance'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+}
