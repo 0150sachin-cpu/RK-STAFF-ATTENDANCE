@@ -12,17 +12,16 @@ import android.webkit.WebViewClient;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
-import android.webkit.WebView;
 import android.net.Uri;
 import android.content.Intent;
-
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
+import android.os.Build;
 
 public class MainActivity extends Activity {
 
     WebView webView;
+
     private ValueCallback<Uri[]> fileCallback;
+
     private static final int FILE_REQUEST = 101;
     private static final int PERMISSION_REQUEST = 102;
 
@@ -37,6 +36,7 @@ public class MainActivity extends Activity {
         setContentView(webView);
 
         WebSettings settings = webView.getSettings();
+
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
@@ -51,46 +51,30 @@ public class MainActivity extends Activity {
                     String origin,
                     GeolocationPermissions.Callback callback) {
 
-                if (ContextCompat.checkSelfPermission(
-                        MainActivity.this,
-                        Manifest.permission.ACCESS_FINE_LOCATION)
-                        == PackageManager.PERMISSION_GRANTED ||
-                    ContextCompat.checkSelfPermission(
-                        MainActivity.this,
-                        Manifest.permission.ACCESS_COARSE_LOCATION)
-                        == PackageManager.PERMISSION_GRANTED) {
+                boolean locationAllowed =
+                    checkSelfPermission(
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED ||
+                    checkSelfPermission(
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED;
 
-                    callback.invoke(origin, true, false);
-
-                } else {
-                    ActivityCompat.requestPermissions(
-                        MainActivity.this,
-                        new String[]{
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        },
-                        PERMISSION_REQUEST
-                    );
-                    callback.invoke(origin, false, false);
-                }
+                callback.invoke(origin, locationAllowed, false);
             }
 
             @Override
             public void onPermissionRequest(PermissionRequest request) {
+
                 runOnUiThread(() -> {
-                    if (ContextCompat.checkSelfPermission(
-                            MainActivity.this,
-                            Manifest.permission.CAMERA)
-                            == PackageManager.PERMISSION_GRANTED) {
+
+                    if (checkSelfPermission(
+                            Manifest.permission.CAMERA
+                        ) == PackageManager.PERMISSION_GRANTED) {
 
                         request.grant(request.getResources());
 
                     } else {
-                        ActivityCompat.requestPermissions(
-                            MainActivity.this,
-                            new String[]{Manifest.permission.CAMERA},
-                            PERMISSION_REQUEST
-                        );
+                        request.deny();
                     }
                 });
             }
@@ -101,37 +85,103 @@ public class MainActivity extends Activity {
                     ValueCallback<Uri[]> callback,
                     FileChooserParams params) {
 
+                if (fileCallback != null) {
+                    fileCallback.onReceiveValue(null);
+                }
+
                 fileCallback = callback;
 
-                Intent intent = params.createIntent();
-                startActivityForResult(intent, FILE_REQUEST);
+                try {
+                    Intent intent = params.createIntent();
+                    startActivityForResult(intent, FILE_REQUEST);
+                    return true;
 
-                return true;
+                } catch (Exception e) {
+                    fileCallback = null;
+                    return false;
+                }
             }
         });
 
-        ActivityCompat.requestPermissions(
-            this,
-            new String[]{
+        requestAppPermissions();
+    }
+
+    private void requestAppPermissions() {
+
+        if (Build.VERSION.SDK_INT >= 23) {
+
+            String[] permissions = {
                 Manifest.permission.ACCESS_FINE_LOCATION,
                 Manifest.permission.ACCESS_COARSE_LOCATION,
                 Manifest.permission.CAMERA
-            },
-            PERMISSION_REQUEST
+            };
+
+            boolean allGranted = true;
+
+            for (String permission : permissions) {
+
+                if (checkSelfPermission(permission)
+                        != PackageManager.PERMISSION_GRANTED) {
+
+                    allGranted = false;
+                    break;
+                }
+            }
+
+            if (!allGranted) {
+
+                requestPermissions(
+                    permissions,
+                    PERMISSION_REQUEST
+                );
+
+                return;
+            }
+        }
+
+        loadWebsite();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode,
+            String[] permissions,
+            int[] grantResults) {
+
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
         );
 
+        if (requestCode == PERMISSION_REQUEST) {
+            loadWebsite();
+        }
+    }
+
+    private void loadWebsite() {
         webView.loadUrl(APP_URL);
     }
 
     @Override
     protected void onActivityResult(
-            int requestCode, int resultCode, Intent data) {
+            int requestCode,
+            int resultCode,
+            Intent data) {
 
-        super.onActivityResult(requestCode, resultCode, data);
+        super.onActivityResult(
+            requestCode,
+            resultCode,
+            data
+        );
 
         if (requestCode == FILE_REQUEST && fileCallback != null) {
-            Uri[] results = WebChromeClient.FileChooserParams
-                    .parseResult(resultCode, data);
+
+            Uri[] results =
+                WebChromeClient.FileChooserParams.parseResult(
+                    resultCode,
+                    data
+                );
 
             fileCallback.onReceiveValue(results);
             fileCallback = null;
@@ -140,8 +190,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+
         if (webView.canGoBack()) {
             webView.goBack();
+
         } else {
             super.onBackPressed();
         }
