@@ -15,14 +15,18 @@ import android.webkit.ValueCallback;
 import android.net.Uri;
 import android.content.Intent;
 import android.os.Build;
+import android.provider.MediaStore;
+import android.content.ContentValues;
+import android.os.Environment;
 
 public class MainActivity extends Activity {
 
     WebView webView;
 
     private ValueCallback<Uri[]> fileCallback;
+    private Uri cameraImageUri;
 
-    private static final int FILE_REQUEST = 101;
+    private static final int CAMERA_REQUEST = 101;
     private static final int PERMISSION_REQUEST = 102;
 
     private static final String APP_URL =
@@ -51,7 +55,7 @@ public class MainActivity extends Activity {
                     String origin,
                     GeolocationPermissions.Callback callback) {
 
-                boolean locationAllowed =
+                boolean allowed =
                     checkSelfPermission(
                         Manifest.permission.ACCESS_FINE_LOCATION
                     ) == PackageManager.PERMISSION_GRANTED ||
@@ -59,7 +63,7 @@ public class MainActivity extends Activity {
                         Manifest.permission.ACCESS_COARSE_LOCATION
                     ) == PackageManager.PERMISSION_GRANTED;
 
-                callback.invoke(origin, locationAllowed, false);
+                callback.invoke(origin, allowed, false);
             }
 
             @Override
@@ -91,15 +95,9 @@ public class MainActivity extends Activity {
 
                 fileCallback = callback;
 
-                try {
-                    Intent intent = params.createIntent();
-                    startActivityForResult(intent, FILE_REQUEST);
-                    return true;
+                openCamera();
 
-                } catch (Exception e) {
-                    fileCallback = null;
-                    return false;
-                }
+                return true;
             }
         });
 
@@ -142,25 +140,82 @@ public class MainActivity extends Activity {
         loadWebsite();
     }
 
-    @Override
-    public void onRequestPermissionsResult(
-            int requestCode,
-            String[] permissions,
-            int[] grantResults) {
+    private void openCamera() {
 
-        super.onRequestPermissionsResult(
-            requestCode,
-            permissions,
-            grantResults
-        );
+        try {
 
-        if (requestCode == PERMISSION_REQUEST) {
-            loadWebsite();
+            ContentValues values = new ContentValues();
+
+            values.put(
+                MediaStore.Images.Media.DISPLAY_NAME,
+                "Attendance_" + System.currentTimeMillis() + ".jpg"
+            );
+
+            values.put(
+                MediaStore.Images.Media.MIME_TYPE,
+                "image/jpeg"
+            );
+
+            if (Build.VERSION.SDK_INT >= 29) {
+                values.put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/RKAttendance"
+                );
+            }
+
+            cameraImageUri = getContentResolver().insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                values
+            );
+
+            if (cameraImageUri == null) {
+                finishCamera(null);
+                return;
+            }
+
+            Intent intent = new Intent(
+                MediaStore.ACTION_IMAGE_CAPTURE
+            );
+
+            intent.putExtra(
+                MediaStore.EXTRA_OUTPUT,
+                cameraImageUri
+            );
+
+            intent.addFlags(
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            );
+
+            startActivityForResult(
+                intent,
+                CAMERA_REQUEST
+            );
+
+        } catch (Exception e) {
+
+            finishCamera(null);
         }
     }
 
-    private void loadWebsite() {
-        webView.loadUrl(APP_URL);
+    private void finishCamera(Uri[] result) {
+
+        if (fileCallback != null) {
+
+            fileCallback.onReceiveValue(result);
+            fileCallback = null;
+        }
+
+        if (result == null && cameraImageUri != null) {
+
+            getContentResolver().delete(
+                cameraImageUri,
+                null,
+                null
+            );
+        }
+
+        cameraImageUri = null;
     }
 
     @Override
@@ -175,17 +230,42 @@ public class MainActivity extends Activity {
             data
         );
 
-        if (requestCode == FILE_REQUEST && fileCallback != null) {
+        if (requestCode == CAMERA_REQUEST) {
 
-            Uri[] results =
-                WebChromeClient.FileChooserParams.parseResult(
-                    resultCode,
-                    data
+            if (resultCode == RESULT_OK &&
+                    cameraImageUri != null) {
+
+                finishCamera(
+                    new Uri[]{cameraImageUri}
                 );
 
-            fileCallback.onReceiveValue(results);
-            fileCallback = null;
+            } else {
+
+                finishCamera(null);
+            }
         }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode,
+            String[] permissions,
+            int[] grantResults) {
+
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
+        );
+
+        if (requestCode == PERMISSION_REQUEST) {
+
+            loadWebsite();
+        }
+    }
+
+    private void loadWebsite() {
+        webView.loadUrl(APP_URL);
     }
 
     @Override
@@ -193,7 +273,6 @@ public class MainActivity extends Activity {
 
         if (webView.canGoBack()) {
             webView.goBack();
-
         } else {
             super.onBackPressed();
         }
